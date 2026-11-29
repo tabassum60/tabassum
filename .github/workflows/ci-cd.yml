@@ -1,0 +1,77 @@
+name: Younus Academy CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Validate & Build Static Site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify required files & asset references
+        run: |
+          node -e '
+            const fs = require("fs");
+            const required = ["index.html", "styles.css", "script.js"];
+            for (const file of required) {
+              if (!fs.existsSync(file)) {
+                console.error(`Missing required file: ${file}`);
+                process.exit(1);
+              }
+            }
+            const html = fs.readFileSync("index.html", "utf8");
+            if (!html.includes("styles.css") || !html.includes("script.js")) {
+              console.error("index.html must reference styles.css and script.js");
+              process.exit(1);
+            }
+            console.log("All required files and references verified.");
+          '
+
+      - name: Check JavaScript syntax
+        run: node --check script.js
+
+      - name: Prepare static site artifact
+        run: |
+          mkdir -p _site
+          cp index.html styles.css script.js _site/
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: ci
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
